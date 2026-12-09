@@ -2,7 +2,8 @@
 
 ## 1. Audit Scope and Tools
 
-This security audit covers the entire `antigravity-ss-cleaner` repository (`src/`, `tests/`, `install.sh`, `uninstall.sh`, `config.default.json`, `README.md`, `GEMINI.md`, and `.gitignore`).
+This security audit covers the entire `antigravity-ss-cleaner` repository (`src/`, `tests/`, `install.sh`, `uninstall.sh`, `install.ps1`, `uninstall.ps1`, `config.default.json`, `README.md`, `GEMINI.md`, and `.gitignore`) across Linux, macOS, and Windows.
+- Cross-platform hardening: `fcntl` and `os.fchmod` are guarded on Windows (`msvcrt.locking` fallback), `SHFileOperationW` uses `shell=False` in-process Win32 API calls, macOS `~/.Trash` uses `lexists` collision guards and rejects symlinks, and Windows drive-letter / `file:///C:/...` paths are validated while still rejecting relative paths.
 
 The audit used four security skills and one static scanner:
 1. **`vibesec`**: Web, input, file, path, and subprocess safety review.

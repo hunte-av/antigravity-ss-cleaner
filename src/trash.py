@@ -1,17 +1,46 @@
-"""Safe file removal helpers (Freedesktop Trash, gio trash, or permanent delete)."""
+"""Safe file removal helpers (Linux Trash, macOS Trash, Windows Recycle Bin, or permanent delete)."""
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes
+import ntpath
 import os
 import shutil
 import stat
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
 SUBPROCESS_TIMEOUT_SECONDS = 5
+_FO_DELETE = 3
+_FOF_SILENT = 0x0004
+_FOF_NOCONFIRMATION = 0x0010
+_FOF_ALLOWUNDO = 0x0040
+_FOF_NOERRORUI = 0x0400
+
+
+class _SHFILEOPSTRUCTW(ctypes.Structure):
+    """Win32 SHFILEOPSTRUCTW structure for Recycle Bin operations."""
+
+    _fields_ = [
+        ("hwnd", ctypes.wintypes.HWND),
+        ("wFunc", ctypes.wintypes.UINT),
+        ("pFrom", ctypes.wintypes.LPCWSTR),
+        ("pTo", ctypes.wintypes.LPCWSTR),
+        ("fFlags", ctypes.wintypes.WORD),
+        ("fAnyOperationsAborted", ctypes.wintypes.BOOL),
+        ("hNameMappings", ctypes.c_void_p),
+        ("lpszProgressTitle", ctypes.wintypes.LPCWSTR),
+    ]
+
+
+def _is_windows() -> bool:
+    """Return True when running on Windows."""
+    return os.name == "nt" or sys.platform == "win32"
 
 
 def _safe_which(binary_name: str) -> Optional[str]:
@@ -24,10 +53,18 @@ def _safe_which(binary_name: str) -> Optional[str]:
             st = os.stat(entry)
         except OSError:
             continue
-        if stat.S_ISDIR(st.st_mode) and (st.st_mode & 0o002) == 0:
+        if not stat.S_ISDIR(st.st_mode):
+            continue
+        if _is_windows() or (st.st_mode & 0o002) == 0:
             safe_dirs.append(entry)
 
-    safe_path = os.pathsep.join(safe_dirs) if safe_dirs else "/usr/bin:/bin"
+    if safe_dirs:
+        safe_path = os.pathsep.join(safe_dirs)
+    elif _is_windows():
+        system_root = os.environ.get("SystemRoot", r"C:\Windows")
+        safe_path = ntpath.join(system_root, "System32")
+    else:
+        safe_path = "/usr/bin:/bin"
     return shutil.which(binary_name, path=safe_path)
 
 
@@ -95,6 +132,66 @@ def _move_to_freedesktop_trash(path: Path) -> bool:
     return True
 
 
+def _move_to_macos_trash(path: Path) -> bool:
+    """Move a file to ~/.Trash on macOS with collision-safe naming."""
+    trash_dir = Path.home() / ".Trash"
+    try:
+        if path.is_symlink():
+            return False
+        trash_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    except OSError:
+        return False
+
+    target_name = path.name
+    counter = 1
+    dest_path: Optional[Path] = None
+    for _ in range(10000):
+        candidate = trash_dir / target_name
+        if not os.path.lexists(candidate):
+            dest_path = candidate
+            break
+        target_name = f"{path.stem}_{counter}{path.suffix}"
+        counter += 1
+
+    if dest_path is None:
+        return False
+
+    try:
+        shutil.move(str(path), str(dest_path))
+        return True
+    except OSError:
+        return False
+
+
+def _move_to_windows_recycle_bin(path: Path) -> bool:
+    """Move a file to the Windows Recycle Bin using SHFileOperationW."""
+    try:
+        if path.is_symlink():
+            return False
+        windll = getattr(ctypes, "windll", None)
+        if windll is None:
+            return False
+        resolved = str(path.resolve())
+    except OSError:
+        return False
+
+    op = _SHFILEOPSTRUCTW(
+        hwnd=None,
+        wFunc=_FO_DELETE,
+        pFrom=resolved + "\0\0",
+        pTo=None,
+        fFlags=_FOF_ALLOWUNDO | _FOF_NOCONFIRMATION | _FOF_NOERRORUI | _FOF_SILENT,
+        fAnyOperationsAborted=False,
+        hNameMappings=None,
+        lpszProgressTitle=None,
+    )
+    try:
+        result = windll.shell32.SHFileOperationW(ctypes.byref(op))
+        return result == 0 and not op.fAnyOperationsAborted
+    except (OSError, AttributeError):
+        return False
+
+
 def _run_trash_command(command: list[str]) -> bool:
     """Run an external trash tool safely with a short timeout."""
     try:
@@ -129,6 +226,19 @@ def remove_file(path: Path, delete_mode: str = "trash") -> tuple[bool, str]:
             return True, "permanent"
         except OSError:
             return False, "permanent-error"
+
+    if _is_windows():
+        if _move_to_windows_recycle_bin(path):
+            return True, "windows-recycle-bin"
+        return False, "windows-recycle-bin-error"
+
+    if sys.platform == "darwin":
+        mac_trash_bin = "/usr/bin/trash" if os.path.isfile("/usr/bin/trash") else _safe_which("trash")
+        if mac_trash_bin and _run_trash_command([mac_trash_bin, str(path)]):
+            return True, "macos-trash-cli"
+        if _move_to_macos_trash(path):
+            return True, "macos-trash"
+        return False, "macos-trash-error"
 
     gio_bin = _safe_which("gio")
     if gio_bin and _run_trash_command([gio_bin, "trash", "--", str(path)]):

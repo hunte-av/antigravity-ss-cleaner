@@ -2,17 +2,17 @@
 
 ## Tech Stack and Runtime
 - **Language:** Python 3.10+ (standard library + optional `Pillow` for matching resized images with dHash)
-- **Platform:** Linux (`gio trash`, fallback `trash-put`, fallback `~/.local/share/Trash`)
-- **Integration:** Global Antigravity `Stop` hook in `~/.gemini/config/hooks.json`
+- **Platform:** Linux (`gio trash`, `trash-put`, `~/.local/share/Trash`), macOS (`/usr/bin/trash`, `~/.Trash`), and Windows (Recycle Bin via `SHFileOperationW`)
+- **Integration:** Global Antigravity `Stop` hook in `~/.gemini/config/hooks.json` (`%USERPROFILE%\.gemini\config\hooks.json` on Windows)
 
 ## Files and Module Responsibilities
 - `src/hook_runner.py`: Global `Stop` hook CLI entry point. Reads JSON input from `stdin`, runs cleanup, logs safe text, and always prints `{"decision": "allow"}` to `stdout` with exit code `0`.
-- `src/config.py`: Loads `config.default.json` and user settings from `~/.config/antigravity-ss-cleaner/config.json`. Checks types and ranges, rejects relative or blank `watch_dirs`, and turns cleanup off (`enabled=False`) if the user config is broken.
-- `src/transcript.py`: Streams Antigravity `transcript.jsonl` files, ignores oversized lines (`> 4 MiB`), and collects safe local image paths from `USER_INPUT` entries.
+- `src/config.py`: Loads `config.default.json` and user settings (`~/.config/antigravity-ss-cleaner/config.json` on Linux/macOS, `%APPDATA%\antigravity-ss-cleaner\config.json` on Windows). Checks types and ranges, allows Windows drive and `%VAR%` paths on Windows, rejects relative or blank `watch_dirs`, and turns cleanup off (`enabled=False`) if the user config is broken.
+- `src/transcript.py`: Streams Antigravity `transcript.jsonl` files, ignores oversized lines (`> 4 MiB`), and collects safe local image paths (POSIX and Windows `file:///C:/...` URIs) from `USER_INPUT` entries.
 - `src/matcher.py`: Two-step image matcher (exact SHA-256 + image shape check and 256-bit dHash) that scans only real files inside `watch_dirs`, rejects symlinks and flat/solid-color dHash matches, and catches image parser errors.
-- `src/trash.py`: Safe file removal via `gio trash -- <path>`, `trash-put -- <path>`, atomic Freedesktop Trash fallback, or explicit `permanent` mode. Rejects symlinks and uses a 5-second subprocess timeout with a safe `PATH`.
-- `src/state.py`: Saves checked uploaded image paths (`~/.cache/antigravity-ss-cleaner/processed_media.json`, max 2000 entries) with file locking and atomic writes (`0600`), and manages `cleaner.log` safely.
-- `install.sh` / `uninstall.sh`: Safely adds or removes the global hook in `~/.gemini/config/hooks.json` (safe to run more than once), quotes paths with `shlex.quote`, and writes JSON atomically.
+- `src/trash.py`: Safe cross-platform file removal (Linux `gio trash` / `trash-put` / Freedesktop Trash, macOS `/usr/bin/trash` / `~/.Trash`, Windows Recycle Bin via `SHFileOperationW`, or explicit `permanent` mode). Rejects symlinks and uses a 5-second subprocess timeout with a safe `PATH`.
+- `src/state.py`: Saves checked uploaded image paths (`~/.cache/antigravity-ss-cleaner/processed_media.json` on Linux/macOS, `%LOCALAPPDATA%\antigravity-ss-cleaner\processed_media.json` on Windows, max 2000 entries) with `fcntl.flock` / `msvcrt.locking` file locking and atomic writes (`0600` on POSIX), and manages `cleaner.log` safely.
+- `install.sh` / `uninstall.sh` / `install.ps1` / `uninstall.ps1`: Safely add or remove the global hook in `hooks.json` on Linux, macOS, and Windows PowerShell, quote paths safely, and write JSON atomically.
 - `config.default.json`: Default configuration template.
 - `SECURITY_AUDIT.md`: Security audit report covering all checked areas, verified findings, fixes, false positives, and test results.
 - `tests/test_config_transcript_state_hook.py`: Unit and regression tests for `config.py`, `transcript.py`, `state.py`, and `hook_runner.py`.

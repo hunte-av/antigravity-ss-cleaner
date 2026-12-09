@@ -4,14 +4,37 @@ from __future__ import annotations
 
 import json
 import math
+import ntpath
+import os
+import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List
 
 
-DEFAULT_CONFIG_PATH = Path.home() / ".config" / "antigravity-ss-cleaner" / "config.json"
+def _is_windows() -> bool:
+    """Return True when running on Windows."""
+    return os.name == "nt"
+
+
+def get_default_config_path() -> Path:
+    """Return the platform-appropriate config file path."""
+    if _is_windows():
+        from pathlib import PureWindowsPath
+
+        cls = Path if sys.platform == "win32" else PureWindowsPath
+        app_data = os.environ.get("APPDATA")
+        if app_data:
+            return cls(app_data) / "antigravity-ss-cleaner" / "config.json"  # type: ignore[return-value]
+        return cls.home() / "AppData" / "Roaming" / "antigravity-ss-cleaner" / "config.json"  # type: ignore[return-value]
+    return Path.home() / ".config" / "antigravity-ss-cleaner" / "config.json"
+
+
+DEFAULT_CONFIG_PATH = get_default_config_path()
 REPO_DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config.default.json"
 DEFAULT_EXTENSIONS: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+_WIN_ENV_RE = re.compile(r"%([^%]+)%")
 
 
 @dataclass(frozen=True)
@@ -80,6 +103,16 @@ def _parse_extensions(raw_exts: object) -> tuple[str, ...]:
     return tuple(cleaned) if cleaned else DEFAULT_EXTENSIONS
 
 
+def _expand_windows_vars(value: str) -> str:
+    """Expand %VAR% placeholders on Windows without touching unknown variables."""
+    return _WIN_ENV_RE.sub(lambda match: os.environ.get(match.group(1), match.group(0)), value)
+
+
+def _is_windows_drive_path(value: str) -> bool:
+    """Return True for Windows drive-letter paths like C:\\... or D:/..."""
+    return len(value) >= 3 and value[0].isalpha() and value[1] == ":" and value[2] in ("\\", "/")
+
+
 def _expand_dirs(raw_dirs: object) -> list[Path]:
     """Expand and resolve valid absolute or home-relative directory paths."""
     if not isinstance(raw_dirs, list):
@@ -91,15 +124,31 @@ def _expand_dirs(raw_dirs: object) -> list[Path]:
         stripped = entry.strip()
         if not stripped or "\x00" in stripped:
             continue
-        if not stripped.startswith(("~", "/")):
-            continue
-        try:
-            expanded = Path(stripped).expanduser()
-            if not expanded.is_absolute():
+        if _is_windows():
+            expanded_str = os.path.expandvars(_expand_windows_vars(stripped))
+            if expanded_str.startswith("~"):
+                expanded_str = os.path.expanduser(expanded_str)
+            if not (_is_windows_drive_path(expanded_str) or ntpath.isabs(expanded_str)):
                 continue
-            resolved.append(expanded.resolve())
-        except (OSError, RuntimeError):
-            continue
+            try:
+                if sys.platform == "win32":
+                    resolved.append(Path(expanded_str).resolve())
+                else:
+                    from pathlib import PureWindowsPath
+
+                    resolved.append(PureWindowsPath(ntpath.normpath(expanded_str)))  # type: ignore[arg-type]
+            except (OSError, RuntimeError):
+                continue
+        else:
+            if not stripped.startswith(("~", "/")):
+                continue
+            try:
+                expanded = Path(stripped).expanduser()
+                if not expanded.is_absolute():
+                    continue
+                resolved.append(expanded.resolve())
+            except (OSError, RuntimeError):
+                continue
     return resolved
 
 

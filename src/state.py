@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
@@ -11,8 +10,36 @@ import tempfile
 from pathlib import Path
 from typing import Set
 
+if os.name == "nt":
+    import msvcrt
 
-CACHE_DIR = Path.home() / ".cache" / "antigravity-ss-cleaner"
+    fcntl = None  # type: ignore[assignment]
+else:
+    import fcntl
+
+    msvcrt = None  # type: ignore[assignment]
+
+
+def _is_windows() -> bool:
+    """Return True when running on Windows."""
+    return os.name == "nt"
+
+
+def get_default_cache_dir() -> Path:
+    """Return the platform-appropriate cache directory."""
+    if _is_windows():
+        from pathlib import PureWindowsPath
+        import sys
+
+        cls = Path if sys.platform == "win32" else PureWindowsPath
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            return cls(local_app_data) / "antigravity-ss-cleaner"  # type: ignore[return-value]
+        return cls.home() / "AppData" / "Local" / "antigravity-ss-cleaner"  # type: ignore[return-value]
+    return Path.home() / ".cache" / "antigravity-ss-cleaner"
+
+
+CACHE_DIR = get_default_cache_dir()
 DEFAULT_STATE_PATH = CACHE_DIR / "processed_media.json"
 DEFAULT_LOG_PATH = CACHE_DIR / "cleaner.log"
 MAX_STORED_ENTRIES = 2000
@@ -41,6 +68,8 @@ def _ensure_private_dir(directory: Path) -> None:
     """Create a directory with owner-only permissions when possible."""
     existed = directory.exists()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if _is_windows():
+        return
     if not existed:
         os.chmod(directory, 0o700)
         return
@@ -50,6 +79,24 @@ def _ensure_private_dir(directory: Path) -> None:
             os.chmod(directory, mode & ~0o077)
     except OSError:
         pass
+
+
+def _lock_file(fd: int) -> None:
+    """Acquire an exclusive lock on an open file descriptor."""
+    if _is_windows() and msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+    elif fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+
+def _unlock_file(fd: int) -> None:
+    """Release an exclusive lock on an open file descriptor."""
+    if _is_windows() and msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    elif fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 def get_logger(log_path: Path | None = None) -> logging.Logger:
@@ -81,7 +128,8 @@ def get_logger(log_path: Path | None = None) -> logging.Logger:
             0o600,
         )
         try:
-            os.fchmod(fd, 0o600)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
         finally:
             os.close(fd)
 
@@ -145,8 +193,9 @@ class ProcessedState:
                 0o600,
             )
             try:
-                os.fchmod(lock_fd, 0o600)
-                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(lock_fd, 0o600)
+                _lock_file(lock_fd)
                 try:
                     payload = json.dumps(self._items, indent=2, ensure_ascii=False)
                     fd, tmp_name = tempfile.mkstemp(
@@ -157,7 +206,8 @@ class ProcessedState:
                     tmp_path = Path(tmp_name)
                     try:
                         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                            os.fchmod(handle.fileno(), 0o600)
+                            if hasattr(os, "fchmod"):
+                                os.fchmod(handle.fileno(), 0o600)
                             handle.write(payload)
                             handle.flush()
                             os.fsync(handle.fileno())
@@ -169,7 +219,7 @@ class ProcessedState:
                             pass
                         raise
                 finally:
-                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                    _unlock_file(lock_fd)
             finally:
                 os.close(lock_fd)
         except OSError:

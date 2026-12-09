@@ -87,7 +87,13 @@ else
   echo "Install Pillow to match resized screenshots: pip install Pillow (or apt install python3-pil)"
 fi
 
-if command -v gio >/dev/null 2>&1; then
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  if [[ -x "/usr/bin/trash" ]] || command -v trash >/dev/null 2>&1; then
+    echo "Trash tool: macOS trash CLI."
+  else
+    echo "Trash tool: built-in macOS Trash (~/.Trash)."
+  fi
+elif command -v gio >/dev/null 2>&1; then
   echo "Trash tool: gio trash (system Trash)."
 elif command -v trash-put >/dev/null 2>&1; then
   echo "Trash tool: trash-put."

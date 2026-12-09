@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import json
+import ntpath
+import os
 from pathlib import Path
 from typing import List, Optional
 from urllib.parse import unquote, urlparse
 
 
 MAX_TRANSCRIPT_LINE_CHARS = 4 * 1024 * 1024
+
+
+def _is_windows() -> bool:
+    """Return True when running on Windows."""
+    return os.name == "nt"
 
 
 def _resolve_local_image_path(uri: str) -> Optional[Path]:
@@ -24,16 +31,22 @@ def _resolve_local_image_path(uri: str) -> Optional[Path]:
         if parsed.netloc.lower() not in ("", "localhost"):
             return None
         raw_path = unquote(parsed.path)
+        if len(raw_path) >= 3 and raw_path[0] == "/" and raw_path[1].isalpha() and raw_path[2] == ":":
+            raw_path = raw_path[1:]
     else:
-        if parsed.netloc:
+        if parsed.netloc and not (len(parsed.scheme) == 1 and parsed.scheme.isalpha()):
             return None
         raw_path = uri
 
     if not raw_path or "\x00" in raw_path:
         return None
 
+    is_win_abs = len(raw_path) >= 3 and raw_path[0].isalpha() and raw_path[1] == ":" and raw_path[2] in ("\\", "/")
     media_path = Path(raw_path)
-    if not media_path.is_absolute():
+    if _is_windows():
+        if not (is_win_abs or ntpath.isabs(raw_path)):
+            return None
+    elif not (media_path.is_absolute() or is_win_abs):
         return None
 
     try:
