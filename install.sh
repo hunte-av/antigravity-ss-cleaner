@@ -60,7 +60,7 @@ data["antigravity-ss-cleaner"] = {
         {
             "type": "command",
             "command": f"python3 {shlex.quote(runner_path)}",
-            "timeout": 15,
+            "timeout": 30,
         }
     ],
 }

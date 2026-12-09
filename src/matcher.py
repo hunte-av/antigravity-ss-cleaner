@@ -244,22 +244,40 @@ def find_matching_screenshots(
     if not signatures:
         return []
 
+    remaining_sigs: list[ImageSignature] = list(signatures)
     size_to_sigs: dict[int, list[ImageSignature]] = {}
-    for sig in signatures:
+    for sig in remaining_sigs:
         size_to_sigs.setdefault(sig.file_size, []).append(sig)
+
+    # Sort candidate files newest-first so recent screenshots match immediately.
+    candidates_with_meta: list[tuple[float, int, Path]] = []
+    for candidate in iter_candidate_images(config):
+        try:
+            st = candidate.stat()
+        except OSError:
+            continue
+        if not (0 <= st.st_size <= MAX_IMAGE_FILE_BYTES):
+            continue
+        candidates_with_meta.append((st.st_mtime, st.st_size, candidate))
+
+    candidates_with_meta.sort(key=lambda item: item[0], reverse=True)
 
     matches: list[MatchResult] = []
     matched_candidates: set[Path] = set()
 
-    for candidate in iter_candidate_images(config):
-        if candidate in matched_candidates:
-            continue
+    def _consume_signature(sig: ImageSignature) -> None:
+        if sig in remaining_sigs:
+            remaining_sigs.remove(sig)
+        bucket = size_to_sigs.get(sig.file_size)
+        if bucket and sig in bucket:
+            bucket.remove(sig)
+            if not bucket:
+                size_to_sigs.pop(sig.file_size, None)
 
-        try:
-            cand_size = candidate.stat().st_size
-        except OSError:
-            continue
-        if not (0 <= cand_size <= MAX_IMAGE_FILE_BYTES):
+    for _, cand_size, candidate in candidates_with_meta:
+        if not remaining_sigs:
+            break
+        if candidate in matched_candidates:
             continue
 
         # Step 1: Fast exact SHA-256 check (only hash when file sizes match)
@@ -277,6 +295,9 @@ def find_matching_screenshots(
                         )
                     )
                     matched_candidates.add(candidate)
+                    _consume_signature(exact_sig)
+                    if not remaining_sigs:
+                        break
                     continue
 
         # Step 2: Check image shape from header, then compare dHash
@@ -290,7 +311,7 @@ def find_matching_screenshots(
 
         ratio_compatible = [
             sig
-            for sig in signatures
+            for sig in remaining_sigs
             if sig.dhash is not None
             and _aspect_ratios_close(sig.aspect_ratio, cand_ratio, config.aspect_ratio_tolerance)
         ]
@@ -320,5 +341,8 @@ def find_matching_screenshots(
                 )
             )
             matched_candidates.add(candidate)
+            _consume_signature(best_sig)
+            if not remaining_sigs:
+                break
 
     return matches

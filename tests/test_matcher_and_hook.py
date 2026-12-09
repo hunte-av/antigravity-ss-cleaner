@@ -373,6 +373,42 @@ class TestScreenshotCleaner(unittest.TestCase):
                 self.assertIsNone(matcher.build_signature(uploaded))
                 self.assertEqual(find_matching_screenshots([uploaded], cfg), [])
 
+    def test_newest_first_and_early_stop_skips_older_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            watch_dir = root / "Screenshots"
+            uploaded_dir = root / "uploaded"
+            watch_dir.mkdir()
+            uploaded_dir.mkdir()
+
+            old_file = watch_dir / "old_unrelated.png"
+            _make_distinct_image(old_file, (800, 600), seed=5)
+            os.utime(old_file, (1000.0, 1000.0))
+
+            new_file = watch_dir / "new_match.png"
+            _make_distinct_image(new_file, (800, 600), seed=6)
+            os.utime(new_file, (2000.0, 2000.0))
+
+            uploaded = uploaded_dir / "media_new.png"
+            with Image.open(new_file) as im:
+                im.resize((400, 300), Image.Resampling.LANCZOS).save(uploaded, format="PNG")
+
+            cfg = CleanerConfig(watch_dirs=[watch_dir], delete_mode="trash")
+            checked_candidates: list[str] = []
+            orig_read_dims = matcher.read_image_dimensions
+
+            def spy_read_dims(path: Path) -> tuple[int | None, int | None]:
+                checked_candidates.append(path.name)
+                return orig_read_dims(path)
+
+            with patch("src.matcher.read_image_dimensions", side_effect=spy_read_dims):
+                matches = find_matching_screenshots([uploaded], cfg)
+
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].matched_path.name, "new_match.png")
+            # Only the newest matching file was inspected; older file was never opened.
+            self.assertEqual(checked_candidates, ["new_match.png"])
+
 
 if __name__ == "__main__":
     unittest.main()
