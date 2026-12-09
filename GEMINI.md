@@ -1,21 +1,30 @@
-# Project Context Snapshot: antigravity-ss-cleaner
+# Project Snapshot: antigravity-ss-cleaner
 
-## Tech Stack & Runtime
-- **Language:** Python 3 (stdlib + optional `Pillow` for resize-tolerant perceptual dHash matching)
-- **Platform:** Linux (Freedesktop Trash via `gio trash`, fallback `trash-put`, fallback `~/.local/share/Trash`)
-- **Integration:** Global Antigravity `Stop` lifecycle hook in `~/.gemini/config/hooks.json`
+## Tech Stack and Runtime
+- **Language:** Python 3.10+ (standard library + optional `Pillow` for matching resized images with dHash)
+- **Platform:** Linux (`gio trash`, fallback `trash-put`, fallback `~/.local/share/Trash`)
+- **Integration:** Global Antigravity `Stop` hook in `~/.gemini/config/hooks.json`
 
-## Directory & Module Responsibilities
-- `src/hook_runner.py`: Stop hook CLI entry point. Reads JSON payload from `stdin`, orchestrates cleanup, always prints `{"decision": "allow"}` to `stdout`.
-- `src/config.py`: Loads and validates `CleanerConfig` from `~/.config/antigravity-ss-cleaner/config.json` merged over `config.default.json`.
-- `src/transcript.py`: Extracts existing local image paths from `USER_INPUT` entries in Antigravity `transcript.jsonl`.
-- `src/matcher.py`: 2-stage hybrid matcher (exact SHA-256 + header-only aspect-ratio filter + 256-bit dHash) restricted strictly to `watch_dirs` (no symlink traversal).
-- `src/trash.py`: Safe removal via `gio trash -- <path>`, `trash-put -- <path>`, Freedesktop Trash fallback, or explicit `permanent` mode.
-- `src/state.py`: Deduplication cache (`~/.cache/antigravity-ss-cleaner/processed_media.json`) and file logger (`cleaner.log`).
-- `install.sh` / `uninstall.sh`: Idempotent global hook registration/removal in `~/.gemini/config/hooks.json`.
-- `tests/test_matcher_and_hook.py`: Unit & integration tests covering exact match, downscaled match, unrelated file safety, deduplication, and hook stdout contract.
+## Files and Module Responsibilities
+- `src/hook_runner.py`: Global `Stop` hook CLI entry point. Reads JSON input from `stdin`, runs cleanup, logs safe text, and always prints `{"decision": "allow"}` to `stdout` with exit code `0`.
+- `src/config.py`: Loads `config.default.json` and user settings from `~/.config/antigravity-ss-cleaner/config.json`. Checks types and ranges, rejects relative or blank `watch_dirs`, and turns cleanup off (`enabled=False`) if the user config is broken.
+- `src/transcript.py`: Streams Antigravity `transcript.jsonl` files, ignores oversized lines (`> 4 MiB`), and collects safe local image paths from `USER_INPUT` entries.
+- `src/matcher.py`: Two-step image matcher (exact SHA-256 + image shape check and 256-bit dHash) that scans only real files inside `watch_dirs`, rejects symlinks and flat/solid-color dHash matches, and catches image parser errors.
+- `src/trash.py`: Safe file removal via `gio trash -- <path>`, `trash-put -- <path>`, atomic Freedesktop Trash fallback, or explicit `permanent` mode. Rejects symlinks and uses a 5-second subprocess timeout with a safe `PATH`.
+- `src/state.py`: Saves checked uploaded image paths (`~/.cache/antigravity-ss-cleaner/processed_media.json`, max 2000 entries) with file locking and atomic writes (`0600`), and manages `cleaner.log` safely.
+- `install.sh` / `uninstall.sh`: Safely adds or removes the global hook in `~/.gemini/config/hooks.json` (safe to run more than once), quotes paths with `shlex.quote`, and writes JSON atomically.
+- `config.default.json`: Default configuration template.
+- `SECURITY_AUDIT.md`: Security audit report covering all checked areas, verified findings, fixes, false positives, and test results.
+- `tests/test_config_transcript_state_hook.py`: Unit and regression tests for `config.py`, `transcript.py`, `state.py`, and `hook_runner.py`.
+- `tests/test_matcher_and_hook.py`: Unit and regression tests for `matcher.py`, `trash.py`, and hook cleanup behavior.
+- `tests/test_installer.py`: Unit and regression tests for `install.sh` and `uninstall.sh`.
+- `tests/e2e/test_e2e_tiers.py`: End-to-end tests covering full workflows, error recovery, and user scenarios.
+- `tests/e2e/test_e2e_tier5_adversarial.py`: White-box edge-case and stress tests for defensive branches across all modules.
 
-## Architectural Decisions & Security Invariants
-- Never touches `~/.gemini/antigravity/` uploaded media so chat history and follow-up image recall remain intact.
-- Never invokes shell string interpolation (`shell=False`, `--` separator before file paths).
-- Never blocks Antigravity stop loop: all exceptions are logged to file and `stdout` always emits `{"decision": "allow"}`.
+## Key Design and Security Rules
+- Never touch uploaded images inside Antigravity's own folders so chat history and follow-up questions about images still work.
+- Never run shell commands from strings (`shell=False`, explicit argument lists, and `--` before file paths).
+- Never block Antigravity when stopping: all errors are handled safely and `stdout` always prints `{"decision": "allow"}` with exit code `0`.
+- Reject symlinks everywhere (watched folders, transcripts, Trash targets, logs, and state files).
+- Reject flat/low-contrast images in dHash matching so solid-color screenshots never match each other by mistake.
+- Fail closed (`enabled=False`) when user `config.json` cannot be read or parsed, and never mark an uploaded image as processed if removing a matched file failed.

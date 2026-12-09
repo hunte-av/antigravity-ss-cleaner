@@ -1,53 +1,106 @@
-"""Parses Antigravity transcript.jsonl files for user-uploaded image media."""
+"""Reads Antigravity transcript.jsonl files to find user-uploaded images."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import List
+from typing import List, Optional
+from urllib.parse import unquote, urlparse
+
+
+MAX_TRANSCRIPT_LINE_CHARS = 4 * 1024 * 1024
+
+
+def _resolve_local_image_path(uri: str) -> Optional[Path]:
+    """Validate a local image path or file:// URI and reject unsafe targets."""
+    if not uri or "\x00" in uri:
+        return None
+
+    parsed = urlparse(uri)
+    if parsed.scheme not in ("", "file"):
+        return None
+
+    if parsed.scheme == "file":
+        if parsed.netloc.lower() not in ("", "localhost"):
+            return None
+        raw_path = unquote(parsed.path)
+    else:
+        if parsed.netloc:
+            return None
+        raw_path = uri
+
+    if not raw_path or "\x00" in raw_path:
+        return None
+
+    media_path = Path(raw_path)
+    if not media_path.is_absolute():
+        return None
+
+    try:
+        if media_path.is_symlink() or not media_path.is_file():
+            return None
+    except OSError:
+        return None
+
+    return media_path
 
 
 def extract_user_image_paths(transcript_path: Path) -> List[Path]:
-    """Extract existing local image file paths attached in USER_INPUT steps."""
-    if not transcript_path.is_file():
+    """Return unique local image file paths attached in USER_INPUT steps."""
+    try:
+        if transcript_path.is_symlink() or not transcript_path.is_file():
+            return []
+    except OSError:
         return []
 
     seen: set[str] = set()
     image_paths: list[Path] = []
 
-    with transcript_path.open("r", encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            if '"media"' not in line:
-                continue
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-
-            if entry.get("type") != "USER_INPUT":
-                continue
-
-            media_list = entry.get("media")
-            if not isinstance(media_list, list):
-                continue
-
-            for item in media_list:
-                if not isinstance(item, dict):
+    try:
+        with transcript_path.open("r", encoding="utf-8", errors="replace") as handle:
+            while True:
+                line = handle.readline(MAX_TRANSCRIPT_LINE_CHARS + 1)
+                if not line:
+                    break
+                if len(line) > MAX_TRANSCRIPT_LINE_CHARS:
+                    while line and not line.endswith("\n"):
+                        line = handle.readline(MAX_TRANSCRIPT_LINE_CHARS)
                     continue
-                mime_type = str(item.get("mime_type", "")).lower()
-                uri = str(item.get("uri", "")).strip()
-                if not mime_type.startswith("image/") or not uri:
+                if '"media"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(entry, dict) or entry.get("type") != "USER_INPUT":
                     continue
 
-                if uri.startswith("file://"):
-                    uri = uri[len("file://") :]
-
-                if uri in seen:
+                media_list = entry.get("media")
+                if not isinstance(media_list, list):
                     continue
-                seen.add(uri)
 
-                media_path = Path(uri)
-                if media_path.is_file():
+                for item in media_list:
+                    if not isinstance(item, dict):
+                        continue
+                    raw_mime = item.get("mime_type")
+                    raw_uri = item.get("uri")
+                    if not isinstance(raw_mime, str) or not isinstance(raw_uri, str):
+                        continue
+                    mime_type = raw_mime.strip().lower()
+                    uri = raw_uri.strip()
+                    if not mime_type.startswith("image/") or not uri:
+                        continue
+
+                    media_path = _resolve_local_image_path(uri)
+                    if media_path is None:
+                        continue
+
+                    key = str(media_path)
+                    if key in seen:
+                        continue
+                    seen.add(key)
                     image_paths.append(media_path)
+    except OSError:
+        return image_paths
 
     return image_paths

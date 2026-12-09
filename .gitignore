@@ -6,3 +6,9 @@ venv/
 graphify-out/
 .DS_Store
 *.log
+.agents/
+PROJECT.md
+TEST_INFRA.md
+TEST_READY.md
+DEAD_ENDS.md
+GATE_STATUS.md

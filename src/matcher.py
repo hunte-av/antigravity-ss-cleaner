@@ -1,8 +1,10 @@
-"""Hybrid image matching (Exact SHA-256 + Aspect Ratio + Perceptual dHash)."""
+"""Two-step image matching (exact SHA-256 + shape check and perceptual dHash)."""
 
 from __future__ import annotations
 
 import hashlib
+import os
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, List, Optional
@@ -14,10 +16,25 @@ except ImportError:  # pragma: no cover - optional fallback
 
 from src.config import CleanerConfig
 
+MAX_IMAGE_FILE_BYTES = 100 * 1024 * 1024
+MIN_DHASH_CONTRAST = 8
+MIN_DHASH_ACTIVE_BITS = 12
+
+_IMAGE_PARSE_ERRORS: tuple[type[BaseException], ...] = (
+    OSError,
+    ValueError,
+    EOFError,
+    SyntaxError,
+    RuntimeError,
+    zlib.error,
+)
+if Image is not None and hasattr(Image, "DecompressionBombError"):
+    _IMAGE_PARSE_ERRORS = _IMAGE_PARSE_ERRORS + (Image.DecompressionBombError,)
+
 
 @dataclass(frozen=True)
 class ImageSignature:
-    """Compact fingerprint of an image for fast, resize-tolerant matching."""
+    """Short summary of an image for fast matching, even after resizing."""
 
     path: Path
     file_size: int
@@ -35,7 +52,7 @@ class ImageSignature:
 
 @dataclass(frozen=True)
 class MatchResult:
-    """Represents a matched screenshot file in a watched directory."""
+    """Represents a matched screenshot file in a watched folder."""
 
     uploaded_path: Path
     matched_path: Path
@@ -43,19 +60,38 @@ class MatchResult:
     distance: int
 
 
-def compute_sha256(path: Path) -> str:
-    """Compute SHA-256 hex digest of a file in chunks."""
+def _is_within_size_limit(path: Path) -> bool:
+    """Return True if the file can be checked and is at most MAX_IMAGE_FILE_BYTES."""
+    try:
+        return 0 <= path.stat().st_size <= MAX_IMAGE_FILE_BYTES
+    except OSError:
+        return False
+
+
+def _min_active_bits(hash_size: int) -> int:
+    """Scale minimum active bit count proportionally when hash_size differs from 16."""
+    if hash_size == 16:
+        return MIN_DHASH_ACTIVE_BITS
+    return max(4, (hash_size * hash_size) // 20)
+
+
+def compute_sha256(path: Path) -> Optional[str]:
+    """Return the SHA-256 hex digest of a file, or None if reading fails."""
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(65536), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
     return digest.hexdigest()
 
 
 def compute_dhash(path: Path, hash_size: int = 16) -> tuple[Optional[int], Optional[int], Optional[int]]:
-    """Return (width, height, dhash_bits) using Pillow, or (None, None, None) if unavailable."""
-    if Image is None:
+    """Return (width, height, dhash_bits), or (width/None, height/None, None) on skip/error."""
+    if Image is None or hash_size <= 0 or not _is_within_size_limit(path):
         return None, None, None
+
     try:
         with Image.open(path) as img:
             width, height = img.size
@@ -64,8 +100,11 @@ def compute_dhash(path: Path, hash_size: int = 16) -> tuple[Optional[int], Optio
                 Image.Resampling.LANCZOS,
             )
             pixels = list(gray.getdata())
-    except OSError:
+    except _IMAGE_PARSE_ERRORS:
         return None, None, None
+
+    if not pixels or (max(pixels) - min(pixels)) < MIN_DHASH_CONTRAST:
+        return width, height, None
 
     bits = 0
     row_width = hash_size + 1
@@ -75,29 +114,44 @@ def compute_dhash(path: Path, hash_size: int = 16) -> tuple[Optional[int], Optio
             left = pixels[row_offset + col]
             right = pixels[row_offset + col + 1]
             bits = (bits << 1) | (1 if left > right else 0)
+
+    total_bits = hash_size * hash_size
+    active_bits = bits.bit_count()
+    if min(active_bits, total_bits - active_bits) < _min_active_bits(hash_size):
+        return width, height, None
+
     return width, height, bits
 
 
 def read_image_dimensions(path: Path) -> tuple[Optional[int], Optional[int]]:
-    """Read image width and height from header without decoding full pixels."""
-    if Image is None:
+    """Read image width and height from the file header without full decoding."""
+    if Image is None or not _is_within_size_limit(path):
         return None, None
     try:
         with Image.open(path) as img:
             return img.size
-    except OSError:
+    except _IMAGE_PARSE_ERRORS:
         return None, None
 
 
 def hamming_distance(hash_a: int, hash_b: int) -> int:
-    """Count differing bits between two integer hashes."""
+    """Count how many bits are different between two integer hashes."""
     return (hash_a ^ hash_b).bit_count()
 
 
-def build_signature(path: Path, hash_size: int = 16) -> ImageSignature:
-    """Build full ImageSignature for an uploaded reference image."""
-    file_size = path.stat().st_size
+def build_signature(path: Path, hash_size: int = 16) -> Optional[ImageSignature]:
+    """Build an ImageSignature for an uploaded image, or None if it cannot be read."""
+    try:
+        file_size = path.stat().st_size
+    except OSError:
+        return None
+    if not (0 <= file_size <= MAX_IMAGE_FILE_BYTES):
+        return None
+
     sha256 = compute_sha256(path)
+    if sha256 is None:
+        return None
+
     width, height, dhash = compute_dhash(path, hash_size=hash_size)
     return ImageSignature(
         path=path,
@@ -113,24 +167,46 @@ def _is_within_directory(candidate: Path, base_dir: Path) -> bool:
     try:
         candidate.resolve().relative_to(base_dir.resolve())
         return True
-    except ValueError:
+    except (ValueError, OSError):
         return False
 
 
+def _iter_watch_entries(watch_dir: Path, recursive: bool) -> Iterable[Path]:
+    """List raw filesystem entries inside watch_dir, skipping unreadable folders."""
+    if not recursive:
+        try:
+            yield from watch_dir.iterdir()
+        except OSError:
+            return
+        return
+
+    for dirpath, _, filenames in os.walk(watch_dir, followlinks=False):
+        base = Path(dirpath)
+        for name in filenames:
+            yield base / name
+
+
 def iter_candidate_images(config: CleanerConfig) -> Iterable[Path]:
-    """Yield valid image files strictly contained inside configured watch_dirs."""
+    """Yield image files inside the configured watch_dirs."""
     seen: set[Path] = set()
     for watch_dir in config.watch_dirs:
-        if not watch_dir.is_dir():
+        try:
+            if not watch_dir.is_dir():
+                continue
+            resolved_watch = watch_dir.resolve()
+        except OSError:
             continue
-        iterator = watch_dir.rglob("*") if config.recursive else watch_dir.iterdir()
-        for entry in iterator:
-            if entry.is_symlink() or not entry.is_file():
-                continue
-            if entry.suffix.lower() not in config.supported_extensions:
-                continue
-            resolved = entry.resolve()
-            if resolved in seen or not _is_within_directory(resolved, watch_dir):
+
+        for entry in _iter_watch_entries(watch_dir, config.recursive):
+            try:
+                if entry.is_symlink() or not entry.is_file():
+                    continue
+                if entry.suffix.lower() not in config.supported_extensions:
+                    continue
+                resolved = entry.resolve()
+                if resolved in seen or not _is_within_directory(resolved, resolved_watch):
+                    continue
+            except OSError:
                 continue
             seen.add(resolved)
             yield resolved
@@ -150,15 +226,21 @@ def find_matching_screenshots(
     uploaded_paths: List[Path],
     config: CleanerConfig,
 ) -> List[MatchResult]:
-    """Find screenshots in watch_dirs matching any of the uploaded_paths."""
+    """Find screenshots in watch_dirs that match any file in uploaded_paths."""
     if not uploaded_paths:
         return []
 
-    signatures = [
-        build_signature(path, hash_size=config.dhash_size)
-        for path in uploaded_paths
-        if path.is_file()
-    ]
+    signatures: list[ImageSignature] = []
+    for path in uploaded_paths:
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+        except OSError:
+            continue
+        sig = build_signature(path, hash_size=config.dhash_size)
+        if sig is not None:
+            signatures.append(sig)
+
     if not signatures:
         return []
 
@@ -177,24 +259,27 @@ def find_matching_screenshots(
             cand_size = candidate.stat().st_size
         except OSError:
             continue
+        if not (0 <= cand_size <= MAX_IMAGE_FILE_BYTES):
+            continue
 
-        # Stage 1: Fast exact SHA-256 match (only hash when file sizes match)
+        # Step 1: Fast exact SHA-256 check (only hash when file sizes match)
         if cand_size in size_to_sigs:
             cand_sha = compute_sha256(candidate)
-            exact_sig = next((s for s in size_to_sigs[cand_size] if s.sha256 == cand_sha), None)
-            if exact_sig is not None:
-                matches.append(
-                    MatchResult(
-                        uploaded_path=exact_sig.path,
-                        matched_path=candidate,
-                        match_type="sha256",
-                        distance=0,
+            if cand_sha is not None:
+                exact_sig = next((s for s in size_to_sigs[cand_size] if s.sha256 == cand_sha), None)
+                if exact_sig is not None:
+                    matches.append(
+                        MatchResult(
+                            uploaded_path=exact_sig.path,
+                            matched_path=candidate,
+                            match_type="sha256",
+                            distance=0,
+                        )
                     )
-                )
-                matched_candidates.add(candidate)
-                continue
+                    matched_candidates.add(candidate)
+                    continue
 
-        # Stage 2: Fast header-only aspect ratio pre-filter + Perceptual dHash
+        # Step 2: Check image shape from header, then compare dHash
         if Image is None:
             continue
 
