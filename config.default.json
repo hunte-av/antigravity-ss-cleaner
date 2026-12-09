@@ -1,0 +1,19 @@
+{
+  "watch_dirs": [
+    "~/Pictures/Screenshots",
+    "~/Desktop"
+  ],
+  "recursive": false,
+  "delete_mode": "trash",
+  "dhash_size": 16,
+  "dhash_max_distance": 12,
+  "aspect_ratio_tolerance": 0.03,
+  "supported_extensions": [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".bmp"
+  ],
+  "enabled": true
+}

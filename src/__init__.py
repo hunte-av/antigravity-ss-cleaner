@@ -1,0 +1,1 @@
+"""Antigravity Screenshot Cleaner package."""
