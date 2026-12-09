@@ -132,6 +132,26 @@ In the post-fix clean tracked-file scan, `skillspector` flags expected static pa
 - **Fix:** Changed line 138 to `_parse_bool(data["enabled"], False) if "enabled" in data else True` so invalid `"enabled"` values disable cleanup safely.
 - **Regression Test:** `test_infinity_float_unknown_tilde_user_non_utf8_and_invalid_enabled_fail_safely` (`tests/test_config_transcript_state_hook.py`).
 
+### Cross-Platform Security Findings Fixed (Iteration 3)
+
+#### FINDING-17 [CRITICAL] - Raw Windows Drive-Letter Paths Rejected by `urlparse()`
+- **Files:** `src/transcript.py:21-55`
+- **Risk:** `urlparse(r"C:\Users\Alice\.gemini\media.png")` sets `parsed.scheme == "c"`, causing `if parsed.scheme not in ("", "file"): return None` to reject every raw Windows drive-letter path in `transcript.jsonl`.
+- **Fix:** Added `_is_windows_drive_path()` check before `urlparse(uri)` in `_resolve_local_image_path()` so raw Windows drive paths are treated as local file paths.
+- **Regression Test:** `test_transcript_parses_raw_windows_drive_path_in_jsonl` (`tests/test_cross_platform.py`).
+
+#### FINDING-18 [HIGH] - Windows UNC / Network Share Path SMB/NTLM Leak
+- **Files:** `src/config.py:125-134`, `src/transcript.py:25-60`
+- **Risk:** `ntpath.isabs(r"\\attacker\share\file.png")` returns `True` on Windows, allowing UNC paths in `watch_dirs` or `transcript.jsonl` to trigger outbound SMB connections and leak NTLM hashes.
+- **Fix:** Explicitly rejected UNC/network paths (`startswith("\\\\")` or `startswith("//")`, and non-`localhost` `file://` hosts) in both `_expand_dirs()` and `_resolve_local_image_path()`, and required `_is_windows_drive_path()` on Windows.
+- **Regression Test:** `test_unc_paths_rejected_in_config_and_transcript` (`tests/test_cross_platform.py`).
+
+#### FINDING-19 [MEDIUM] - `cmd /c` Quoting / `%VAR%` Expansion and Win32 ABI / macOS Trash TOCTOU
+- **Files:** `install.ps1:74-88`, `src/trash.py:26-30, 129-145`
+- **Risk:** Windows hooks run under `cmd /c`, where `\"` does not escape quotes and `%VAR%` expands inside quotes; 32-bit Windows `<shellapi.h>` expects `_pack_ = 2` on `SHFILEOPSTRUCTW`; and `_move_to_macos_trash()` could overwrite an existing entry in a TOCTOU race.
+- **Fix:** Rejected `"` and control characters in `runner_path` and escaped `%` as `%%` in `install.ps1`; set `_pack_ = 2` on `_SHFILEOPSTRUCTW` when `ctypes.sizeof(ctypes.c_void_p) == 4`; and added `os.path.lexists()` retry checks inside the move loop in `_move_to_macos_trash()`.
+- **Regression Test:** `test_install_ps1_escapes_percent_and_rejects_quotes` (`tests/test_cross_platform.py`).
+
 ---
 
 ## 4. False Positives Checked and Ruled Out

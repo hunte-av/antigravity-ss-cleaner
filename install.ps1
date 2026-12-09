@@ -71,7 +71,11 @@ if hooks_file.is_file():
             sys.exit(1)
         data = parsed
 
-escaped_runner = runner_path.replace('"', '\\"')
+if ('"' in runner_path or any(ord(ch) < 32 or ord(ch) == 127 for ch in runner_path)):
+    print("Error: runner_path contains unsupported characters.", file=sys.stderr)
+    sys.exit(1)
+
+escaped_runner = runner_path.replace("%", "%%")
 data["antigravity-ss-cleaner"] = {
     "enabled": True,
     "Stop": [

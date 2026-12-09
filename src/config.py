@@ -122,13 +122,13 @@ def _expand_dirs(raw_dirs: object) -> list[Path]:
         if not isinstance(entry, str):
             continue
         stripped = entry.strip()
-        if not stripped or "\x00" in stripped:
+        if not stripped or "\x00" in stripped or stripped.startswith(("\\\\", "//")):
             continue
         if _is_windows():
             expanded_str = os.path.expandvars(_expand_windows_vars(stripped))
             if expanded_str.startswith("~"):
                 expanded_str = os.path.expanduser(expanded_str)
-            if not (_is_windows_drive_path(expanded_str) or ntpath.isabs(expanded_str)):
+            if expanded_str.startswith(("\\\\", "//")) or not _is_windows_drive_path(expanded_str):
                 continue
             try:
                 if sys.platform == "win32":

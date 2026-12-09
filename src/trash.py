@@ -26,6 +26,9 @@ _FOF_NOERRORUI = 0x0400
 class _SHFILEOPSTRUCTW(ctypes.Structure):
     """Win32 SHFILEOPSTRUCTW structure for Recycle Bin operations."""
 
+    if ctypes.sizeof(ctypes.c_void_p) == 4:
+        _pack_ = 2
+
     _fields_ = [
         ("hwnd", ctypes.wintypes.HWND),
         ("wFunc", ctypes.wintypes.UINT),
@@ -144,23 +147,23 @@ def _move_to_macos_trash(path: Path) -> bool:
 
     target_name = path.name
     counter = 1
-    dest_path: Optional[Path] = None
     for _ in range(10000):
-        candidate = trash_dir / target_name
-        if not os.path.lexists(candidate):
-            dest_path = candidate
-            break
-        target_name = f"{path.stem}_{counter}{path.suffix}"
-        counter += 1
+        dest_path = trash_dir / target_name
+        if os.path.lexists(dest_path):
+            target_name = f"{path.stem}_{counter}{path.suffix}"
+            counter += 1
+            continue
+        try:
+            if os.path.lexists(dest_path):
+                target_name = f"{path.stem}_{counter}{path.suffix}"
+                counter += 1
+                continue
+            shutil.move(str(path), str(dest_path))
+            return True
+        except OSError:
+            return False
 
-    if dest_path is None:
-        return False
-
-    try:
-        shutil.move(str(path), str(dest_path))
-        return True
-    except OSError:
-        return False
+    return False
 
 
 def _move_to_windows_recycle_bin(path: Path) -> bool:

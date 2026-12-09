@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import os
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -76,6 +79,59 @@ class TestCrossPlatformConfigAndTranscript(unittest.TestCase):
 
         self.assertIsNotNone(resolved)
         self.assertEqual(str(resolved), "C:/Users/alice/shot 1.png")
+
+    def test_transcript_parses_raw_windows_drive_path_in_jsonl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tfile = Path(tmpdir) / "transcript.jsonl"
+            tfile.write_text(
+                json.dumps(
+                    {
+                        "type": "USER_INPUT",
+                        "media": [
+                            {
+                                "mime_type": "image/png",
+                                "uri": r"C:\Users\Alice\.gemini\media.png",
+                            }
+                        ],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.object(transcript, "_is_windows", return_value=True),
+                patch.object(transcript.Path, "is_symlink", return_value=False),
+                patch.object(transcript.Path, "is_file", return_value=True),
+            ):
+                paths = transcript.extract_user_image_paths(tfile)
+
+        self.assertEqual(len(paths), 1)
+        self.assertEqual(str(paths[0]), r"C:\Users\Alice\.gemini\media.png")
+
+    def test_unc_paths_rejected_in_config_and_transcript(self) -> None:
+        with (
+            patch.object(config, "_is_windows", return_value=True),
+            patch.dict(os.environ, {"SHARE": r"\\attacker\share"}, clear=False),
+        ):
+            dirs = config._expand_dirs(
+                [
+                    r"\\attacker\share\shots",
+                    "//attacker/share/shots",
+                    r"%SHARE%\shots",
+                ]
+            )
+        self.assertEqual(dirs, [])
+
+        with (
+            patch.object(transcript, "_is_windows", return_value=True),
+            patch.object(transcript.Path, "is_symlink", return_value=False),
+            patch.object(transcript.Path, "is_file", return_value=True),
+        ):
+            self.assertIsNone(transcript._resolve_local_image_path(r"\\attacker\share\shot.png"))
+            self.assertIsNone(transcript._resolve_local_image_path("//attacker/share/shot.png"))
+            self.assertIsNone(
+                transcript._resolve_local_image_path("file://attacker/share/shot.png")
+            )
 
 
 class TestCrossPlatformTrashAndLock(unittest.TestCase):
@@ -168,6 +224,47 @@ class TestCrossPlatformTrashAndLock(unittest.TestCase):
             self.assertEqual(lock_calls[0].args[1], 1)
             self.assertEqual(lock_calls[1].args[1], 0)
             self.assertTrue(state_file.is_file())
+
+    def test_install_ps1_escapes_percent_and_rejects_quotes(self) -> None:
+        ps1_text = (REPO_ROOT / "install.ps1").read_text(encoding="utf-8")
+        match = re.search(r"\$PyScript = @'\n(.*?)\n'@", ps1_text, re.DOTALL)
+        self.assertIsNotNone(match)
+        py_script = match.group(1)  # type: ignore[union-attr]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hooks_file = Path(tmpdir) / "hooks.json"
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    py_script,
+                    str(hooks_file),
+                    r"C:\Users\100%real\src\hook_runner.py",
+                    "python",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            saved = json.loads(hooks_file.read_text(encoding="utf-8"))
+            cmd = saved["antigravity-ss-cleaner"]["Stop"][0]["command"]
+            self.assertEqual(cmd, r'python "C:\Users\100%%real\src\hook_runner.py"')
+
+            bad_res = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    py_script,
+                    str(hooks_file),
+                    r'C:\Users\bad"path\hook_runner.py',
+                    "python",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_res.returncode, 0)
 
 
 if __name__ == "__main__":

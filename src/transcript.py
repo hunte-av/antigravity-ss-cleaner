@@ -18,33 +18,49 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
+def _is_windows_drive_path(value: str) -> bool:
+    """Return True for Windows drive-letter paths like C:\\... or D:/..."""
+    return len(value) >= 3 and value[0].isalpha() and value[1] == ":" and value[2] in ("\\", "/")
+
+
+def _is_unc_path(value: str) -> bool:
+    """Return True for UNC or network share paths like \\\\server\\share or //server/share."""
+    return value.startswith(("\\\\", "//"))
+
+
 def _resolve_local_image_path(uri: str) -> Optional[Path]:
     """Validate a local image path or file:// URI and reject unsafe targets."""
     if not uri or "\x00" in uri:
         return None
 
-    parsed = urlparse(uri)
-    if parsed.scheme not in ("", "file"):
-        return None
-
-    if parsed.scheme == "file":
-        if parsed.netloc.lower() not in ("", "localhost"):
-            return None
-        raw_path = unquote(parsed.path)
-        if len(raw_path) >= 3 and raw_path[0] == "/" and raw_path[1].isalpha() and raw_path[2] == ":":
-            raw_path = raw_path[1:]
-    else:
-        if parsed.netloc and not (len(parsed.scheme) == 1 and parsed.scheme.isalpha()):
-            return None
+    if _is_windows_drive_path(uri):
         raw_path = uri
+    else:
+        if _is_unc_path(uri):
+            return None
 
-    if not raw_path or "\x00" in raw_path:
+        parsed = urlparse(uri)
+        if parsed.scheme not in ("", "file"):
+            return None
+
+        if parsed.scheme == "file":
+            if parsed.netloc.lower() not in ("", "localhost"):
+                return None
+            raw_path = unquote(parsed.path)
+            if len(raw_path) >= 3 and raw_path[0] == "/" and raw_path[1].isalpha() and raw_path[2] == ":":
+                raw_path = raw_path[1:]
+        else:
+            if parsed.netloc:
+                return None
+            raw_path = uri
+
+    if not raw_path or "\x00" in raw_path or _is_unc_path(raw_path):
         return None
 
-    is_win_abs = len(raw_path) >= 3 and raw_path[0].isalpha() and raw_path[1] == ":" and raw_path[2] in ("\\", "/")
+    is_win_abs = _is_windows_drive_path(raw_path)
     media_path = Path(raw_path)
     if _is_windows():
-        if not (is_win_abs or ntpath.isabs(raw_path)):
+        if not is_win_abs:
             return None
     elif not (media_path.is_absolute() or is_win_abs):
         return None
