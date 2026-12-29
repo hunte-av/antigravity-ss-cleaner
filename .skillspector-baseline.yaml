@@ -1,0 +1,174 @@
+# SkillSpector baseline — findings listed here are suppressed on future scans.
+# Edit 'reason' fields and add glob 'rules' as needed. See docs/SUPPRESSION.md.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:419050d005eb4b2eac585c0e7e15c478d3f81b96a53b8f686cb68fe742f062de
+  rule_id: AST4
+  file: src/trash.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:747914d504bf22693f2d054a531e06363a5b8d78cb208c7f27c524360f2a59dc
+  rule_id: AST4
+  file: tests/e2e/test_e2e_tiers.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:fa3464701a306551ed9055fbeed49f344c64b42ba144a13888f59dc8ad09fed3
+  rule_id: AST4
+  file: tests/e2e/test_e2e_tiers.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:f74f720a8d402c0ef93a0b0a936a57609c29b57b0493ffba1850fc928d66757e
+  rule_id: AST4
+  file: tests/e2e/test_e2e_tiers.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:d6e85696be74a3261bb0d2c06734858d5fadc9e53556e9b8b9bfb5eef05e586e
+  rule_id: AST4
+  file: tests/e2e/test_e2e_tiers.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:91128f8de5fd8f0cb68f44a92b84e8563ee3af30968b5320678cd6ea98d72f43
+  rule_id: AST4
+  file: tests/e2e/test_e2e_tiers.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:1617dc44294d77724ea657fabd7c77478bc1f40b596291ced252a73b14843dcd
+  rule_id: AST4
+  file: tests/test_config_transcript_state_hook.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:56c6342953c535bf267321a4bf3066cd692d91f7116d4a358f2be49fffcbe3b7
+  rule_id: AST4
+  file: tests/test_cross_platform.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:af95175c3cf58ec324962fae65ce625571039c2909e4f41c67161ea89f9eae7c
+  rule_id: AST4
+  file: tests/test_cross_platform.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:0695a5c30f82fd3d00ea7678b67b59c7245bdefcd7efabf19ddff855dc995d91
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:d5272679ea80daf10253c816a426009090b8bca470d865b3cd4c3161329f0d98
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:1188d03b1b573cb7da7b21073303b4e814f0e22d54539b211e40b08b80a0bcbe
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:d02ab59e109eeefb29fee015c046922aaf289073fb2c1c83883fa2ba31af2e2f
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:f00dbbde83bf80e71f4365cdc348e32f2caf76038925c7f7255cb93593adee54
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:4b593756ea885e025a6cf77bb4465db5f567c5f1732d662d211863ba0dab82f4
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:9faae266b72d7bafc59621dbf163604a67c8c522d9c73059070bf71e8fe8334a
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:62768ce07a275cb181d6c676d96597b5010fb9c5905eec16c44dca88760f0bae
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:e9d64b1702bca5369951bca8a7c5a308b21ca3423de73a13177708f0dfe40c76
+  rule_id: AST4
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:a8b5d5d08d5f3a391b8fce6f125fc57ea05f9a9565a8ecf78b61afc0ff63e3f8
+  rule_id: AST4
+  file: tests/test_matcher_and_hook.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:23582734cb9414cd1147c1d3227e98a6ead0bd66f8958e258dcf217f9bd382be
+  rule_id: TT2
+  file: src/trash.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:66680105dbc8add43b216cbec8605a5a0b4f3a0dcd2bd3b21ebad285403575da
+  rule_id: AS1
+  file: GEMINI.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:b1f47e52d811c4c578ce031fdce027079c3938ba946a239f9e6ba43861cea1dc
+  rule_id: AS1
+  file: README.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:d5b6aa10a2dae4c51963facc00e7c17773aef2989193286f3a5c9cc09525b0f2
+  rule_id: AS1
+  file: SECURITY_AUDIT.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:966d54dcd623b96dcfe60cd5d2ec1bf647476fc7d25d6e44fdbaf488a66f9f63
+  rule_id: AS1
+  file: SECURITY_AUDIT.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:4275f1d32656156848a96f4cd92eccef0cd6b7818ddb740ed077a20e3fd1092c
+  rule_id: AS1
+  file: SECURITY_AUDIT.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:8e901a08f723409ccacb957743766e0e7ae7355abf8f62bdd24f0b16c535f266
+  rule_id: AS1
+  file: SECURITY_AUDIT.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:945effc3d286844c4a8bf47f9bf5e48295d011402cc53fcd86a85f5269c0d424
+  rule_id: AS1
+  file: install.sh
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:cee3df07c40d2ea8960231dfd890f626123b30bd7561f61a043aaf6e73268dde
+  rule_id: AS1
+  file: uninstall.sh
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:82299987e8a0277b997e513e5c798ca88f400d137d845bfcf06e71ece2c7928b
+  rule_id: E2
+  file: tests/e2e/test_e2e_tiers.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:3f2eac466ead1a9079e22496f214552e11d2c4476965524c13a41ad0d215f11a
+  rule_id: E2
+  file: tests/test_config_transcript_state_hook.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:19a863e7538fe3226b36e48809967710c21a22fdbafca8c33ce93d91365bc450
+  rule_id: E2
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:675538a0f0f8efa4e2f05e4e52a3a02e1fb9e4bc32ff2c14dbf53ee010273c9d
+  rule_id: E2
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:aaf49e73e54fa7fe3d428750670bf9070998818f5947fe07b34ed4afeec93f0b
+  rule_id: E2
+  file: tests/test_installer.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:4b403d082b7274a4110b914a1a9cb9907fcf3143b6793fd340b73a7d4c44825f
+  rule_id: E2
+  file: tests/test_matcher_and_hook.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:d9129e2f03b820ce2d59b8c8631240ddf7f58ea21f5e915e2638bd09e5c5094e
+  rule_id: TM3
+  file: SECURITY_AUDIT.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:4a47875f37233ef49145fa07c11657b2400598c3bd1c4061f7fc4682875c79f7
+  rule_id: TM3
+  file: SECURITY_AUDIT.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:2bb7f5849231e9a7d3dcf9b6620555e4b039a7c535a16220670d18855df7d6f1
+  rule_id: TM3
+  file: SECURITY_AUDIT.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:d2f49e73b0d4fb97da2c5de29451564bc1f31a74cb4ff8c5981ef98d04c2ffd3
+  rule_id: TM3
+  file: SECURITY_AUDIT.md
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:c4caaf284ecb85f062713123a0b4aa7725039c3e63637572ede9465e1da97bb0
+  rule_id: TM3
+  file: src/trash.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:4eada69e7c62852b2b203ba80c3a26c53bac998b54bcafece690c7421e72ac14
+  rule_id: TM3
+  file: tests/e2e/test_e2e_tier5_adversarial.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:0f708b1fb48e3e09e482b1c53e2430eba2b74ee7da4de588b6d048aa1b340639
+  rule_id: TM3
+  file: tests/test_matcher_and_hook.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
+- hash: sha256:63ce192666d6b6785ca96a30ca0b1ad890c848c63d271e1073253e05ed6875fa
+  rule_id: TM3
+  file: tests/test_matcher_and_hook.py
+  reason: Audited expected application/CI behavior (verified clean, no vulnerability)
